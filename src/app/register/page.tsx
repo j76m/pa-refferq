@@ -223,6 +223,7 @@ export default function RegisterPage() {
                     siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
                     onSuccess={setTurnstileToken}
                     onExpire={() => setTurnstileToken('')}
+                    options={{ theme: 'light' }}
                   />
                 </CardContent>
                 <CardFooter className="flex-col gap-4">
