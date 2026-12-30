@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { emailService } from '@/lib/email';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { verifyTurnstile } from '@/lib/turnstile';
 
 export async function POST(request: NextRequest) {
   try {
@@ -10,6 +11,13 @@ export async function POST(request: NextRequest) {
       || request.headers.get('x-real-ip')
       || 'unknown';
     const rateLimit = await checkRateLimit(ip, 'auth/register', 3, 60 * 1000);
+    const hourly = await checkRateLimit(ip, 'auth/register-hour', 5, 60 * 60 * 1000);
+    if (!hourly.allowed) {
+      return NextResponse.json(
+        { success: false, message: 'Too many registration attempts. Please try again later.' },
+        { status: 429 }
+      );
+    }
     if (!rateLimit.allowed) {
       return NextResponse.json(
         { success: false, message: 'Too many registration attempts. Please try again later.' },
@@ -18,7 +26,20 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { email, name, role } = body;
+    const { email, name, role, website, turnstileToken } = body;
+
+    // Honeypot: real users never fill this hidden field. Pretend success, send nothing.
+    if (website) {
+      return NextResponse.json({ success: true, message: 'Account created' });
+    }
+
+    // Bot check (Cloudflare Turnstile) before creating an account or sending any email
+    if (!(await verifyTurnstile(turnstileToken, ip))) {
+      return NextResponse.json(
+        { success: false, message: 'Bot check failed. Please refresh and try again.' },
+        { status: 400 }
+      );
+    }
 
     // Validate required fields
     if (!email || !name) {
